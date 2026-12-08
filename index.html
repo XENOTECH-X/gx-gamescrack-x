@@ -929,7 +929,7 @@ try{var SA=Element.prototype.setAttribute;Element.prototype.setAttribute=functio
   // Godot refuses to start unless window.isSecureContext, and a data: page (plus every frame inside it) never has
   // one. The game runs in our own frame, so for Godot games only, report a secure context to it before its loader runs.
   function gxIsGodot(h) { return /GODOT_CONFIG|Engine\.getMissingFeatures/.test(h); }
-  const GX_GODOT_SECURE = `<script>(function(){try{if(!window.isSecureContext)Object.defineProperty(window,"isSecureContext",{configurable:true,get:function(){return true}});}catch(e){}}());<\/script>`;
+  const GX_GODOT_SECURE = `<script>(function(){try{if(!window.isSecureContext)Object.defineProperty(window,"isSecureContext",{configurable:true,get:function(){return true}});}catch(e){}try{if(typeof AudioContext!=="undefined"&&!("audioWorklet" in AudioContext.prototype)){Object.defineProperty(AudioContext.prototype,"audioWorklet",{configurable:true,get:function(){return{addModule:function(){return Promise.resolve()}}}});if(typeof AudioWorkletNode==="undefined"){window.AudioWorkletNode=class extends GainNode{constructor(c){super(c);this.port={postMessage:function(){},onmessage:null}}}}}}catch(e){}}());<\/script>`;
   async function gxPickBase(html, launcherBase) {
     html = gxGithackRewrite(gxEjsRewrite(html)); // probe what will actually load
     const own = gxOwnBase(html);
