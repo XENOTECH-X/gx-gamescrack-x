@@ -932,10 +932,12 @@ try{var SA=Element.prototype.setAttribute;Element.prototype.setAttribute=functio
   const gxNeedsHttps = h => !window.isSecureContext && gxIsGodot(h);
   async function gxRelaunchHttps(dir) {
     let src = "";
-    try { src = await (await fetch(location.href)).text(); } catch (e) {}
+    // The launcher runs inside an about:srcdoc frame, which fetch() can't read, so take the source from the frame's srcdoc attribute.
+    try { src = (window.frameElement && window.frameElement.srcdoc) || ""; } catch (e) {}
+    if (!src && /^(?:data|blob|https?):/.test(location.href)) { try { src = await (await fetch(location.href)).text(); } catch (e) {} }
     if (!src) return false;
     const f = document.createElement("form");
-    f.method = "POST"; f.target = "_self"; f.style.display = "none";
+    f.method = "POST"; f.target = "_top"; f.style.display = "none"; // _top: a frame nested in the data page can never be a secure context
     f.action = GX_CACHE_API + "/host#play=" + encodeURIComponent(dir);
     const t = document.createElement("textarea");
     t.name = "html"; t.value = src;
