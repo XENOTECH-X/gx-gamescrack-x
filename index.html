@@ -926,24 +926,10 @@ try{var SA=Element.prototype.setAttribute;Element.prototype.setAttribute=functio
   function gxCachePut(key, href, perfect) {
     try { fetch(GX_CACHE_API + "/base", { method: "POST", body: JSON.stringify({ key, href, perfect }), keepalive: true }).catch(() => {}); } catch (e) {}
   }
-  // Godot needs window.isSecureContext and a data: page never has one. Relaunch this whole site as a top-level
-  // https page served by the worker (POST /host echoes it back), then reopen the game there. Same tab, no popup.
+  // Godot refuses to start unless window.isSecureContext, and a data: page (plus every frame inside it) never has
+  // one. The game runs in our own frame, so for Godot games only, report a secure context to it before its loader runs.
   function gxIsGodot(h) { return /GODOT_CONFIG|Engine\.getMissingFeatures/.test(h); }
-  const gxNeedsHttps = h => !window.isSecureContext && gxIsGodot(h);
-  async function gxRelaunchHttps(dir) {
-    let src = "";
-    // The launcher runs inside an about:srcdoc frame, which fetch() can't read, so take the source from the frame's srcdoc attribute.
-    try { src = (window.frameElement && window.frameElement.srcdoc) || ""; } catch (e) {}
-    if (!src && /^(?:data|blob|https?):/.test(location.href)) { try { src = await (await fetch(location.href)).text(); } catch (e) {} }
-    if (!src) return false;
-    const f = document.createElement("form");
-    f.method = "POST"; f.target = "_top"; f.style.display = "none"; // _top: a frame nested in the data page can never be a secure context
-    f.action = GX_CACHE_API + "/host#play=" + encodeURIComponent(dir);
-    const t = document.createElement("textarea");
-    t.name = "html"; t.value = src;
-    f.appendChild(t); document.body.appendChild(f); f.submit();
-    return true;
-  }
+  const GX_GODOT_SECURE = `<script>(function(){try{if(!window.isSecureContext)Object.defineProperty(window,"isSecureContext",{configurable:true,get:function(){return true}});}catch(e){}}());<\/script>`;
   async function gxPickBase(html, launcherBase) {
     html = gxGithackRewrite(gxEjsRewrite(html)); // probe what will actually load
     const own = gxOwnBase(html);
@@ -976,7 +962,7 @@ try{var SA=Element.prototype.setAttribute;Element.prototype.setAttribute=functio
   function withBaseAndPolyfill(html, baseHref, useOwnBase) {
     html = gxEjsRewrite(html);
     html = gxGithackRewrite(html);
-    const inject = (useOwnBase ? `` : `<base href="${baseHref}">`) + GX_STORAGE_POLYFILL;
+    const inject = (useOwnBase ? `` : `<base href="${baseHref}">`) + (gxIsGodot(html) ? GX_GODOT_SECURE : ``) + GX_STORAGE_POLYFILL;
     if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, m => m + inject);
     if (/<html[^>]*>/i.test(html)) return html.replace(/<html[^>]*>/i, m => m + `<head>${inject}</head>`);
     return inject + html;
@@ -1051,14 +1037,7 @@ try{var SA=Element.prototype.setAttribute;Element.prototype.setAttribute=functio
     if (loadingMsg) loadingMsg.classList.add(`show`);
     statusLine.innerHTML = `FETCHING <span class="hl">` + g.name.toUpperCase() + `</span>...`;
     try {
-      const html = await fetchGameHtml(g);
-      if (gxNeedsHttps(html)) {
-        closeNormal();
-        Site.toast("Reopening the site on https for this game...");
-        if (!await gxRelaunchHttps(g.directory)) throw new Error("could not relaunch on https");
-      } else {
-        modalFrame.srcdoc = html;
-      }
+      modalFrame.srcdoc = await fetchGameHtml(g);
       statusLine.innerHTML = `LAUNCHED <span class="hl">` + g.name.toUpperCase() + `</span>`;
     } catch (err) {
       Site.toast(`Failed to launch: ` + err.message, true);
@@ -1105,11 +1084,6 @@ try{var SA=Element.prototype.setAttribute;Element.prototype.setAttribute=functio
       window.__gxAltLoad = true;
       let html;
       try { html = await fetchGameHtml(g); } finally { window.__gxAltLoad = false; }
-      if (gxNeedsHttps(html)) {
-        Site.toast("Reopening the site on https for this game...");
-        if (!await gxRelaunchHttps(g.directory)) throw new Error("could not relaunch on https");
-        return;
-      }
       const blob = new Blob([html], { type: `text/html` });
       const url = URL.createObjectURL(blob);
       if (popup) {
@@ -1240,13 +1214,6 @@ try{var SA=Element.prototype.setAttribute;Element.prototype.setAttribute=functio
     }
   };
   window.GX_initGamesView();
-  // After an https relaunch the game to open comes in the url hash (#play=<directory>).
-  const gxPlay = /^#play=(.+)$/.exec(location.hash);
-  if (gxPlay) {
-    try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
-    const pg = games.find(x => x.directory === decodeURIComponent(gxPlay[1]));
-    if (pg) { Site.navigate("games.html"); openGame(pg); }
-  }
 });
 </script><script>window.GX_APPS_READY = fetch(`https://raw.githubusercontent.com/XENOTECH-X/GX-GamesCrack-X-mini/refs/heads/main/apps.json`).then(r => r.json()).catch(err => (console.error(`Failed to load apps.json:`, err), []));
 window.GX_APPS_READY.then(loadedApps => {
